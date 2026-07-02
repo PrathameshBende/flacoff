@@ -8,10 +8,10 @@ from pathlib import Path
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 gi.require_version('Gst', '1.0')
+gi.require_version('GdkPixbuf', '2.0')
 
-from gi.repository import Gtk, Adw, Gst, Gio, Gdk, GLib, GdkPixbuf
+from gi.repository import Gtk, Adw, Gst, Gio, GLib, Gdk, GdkPixbuf
 from mutagen.flac import FLAC
-import io
 
 class FlacoffApp(Adw.Application):
     def __init__(self):
@@ -37,6 +37,7 @@ class FlacoffApp(Adw.Application):
                 year INTEGER,
                 genre TEXT,
                 track_number INTEGER,
+                cover_path TEXT,
                 added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
@@ -75,15 +76,30 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.set_title("Flacoff")
         self.set_default_size(1200, 800)
         
-        self.current_track = None
+        self.current_track_index = -1
+        self.is_playing = False
+        self.is_interacting = False
+        self.seek_timeout_id = None
         self.tracks = []
-        
+        # Create cover art cache directory
+        self.cover_cache = os.path.join(GLib.get_user_cache_dir(), "flacoff", "covers")
+        os.makedirs(self.cover_cache, exist_ok=True)
         # Initialize GStreamer player
         self.player = Gst.ElementFactory.make("playbin", "player")
         if not self.player:
             print("Failed to create GStreamer playbin")
             
         self.build_ui()
+
+        # Load custom CSS
+        css_provider = Gtk.CssProvider()
+        css_provider.load_from_path(os.path.join(os.path.dirname(__file__), "style.css"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        
         GLib.idle_add(self.scan_library)
         
     def build_ui(self):
@@ -91,9 +107,9 @@ class FlacoffWindow(Adw.ApplicationWindow):
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(main_box)
         
-        # === HEADER BAR (with window controls) ===
+        # === HEADER BAR ===
         header = Adw.HeaderBar()
-        header.set_show_end_title_buttons(True)  # Shows minimize/maximize/close
+        header.set_show_end_title_buttons(True)
         main_box.append(header)
         
         # === TOP SECTION (Sidebar + Main Content) ===
@@ -102,11 +118,9 @@ class FlacoffWindow(Adw.ApplicationWindow):
         paned.set_position(250)
         main_box.append(paned)
         
-        # --- SIDEBAR ---
         sidebar = self.create_sidebar()
         paned.set_start_child(sidebar)
         
-        # --- MAIN CONTENT AREA ---
         self.main_content = self.create_main_content()
         paned.set_end_child(self.main_content)
         
@@ -118,50 +132,65 @@ class FlacoffWindow(Adw.ApplicationWindow):
         """Create the left sidebar with navigation"""
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sidebar.set_size_request(250, -1)
-        sidebar.add_css_class("sidebar")
         
-        # App Title
         title_label = Gtk.Label(label="Flacoff")
-        title_label.add_css_class("title")
         title_label.set_halign(Gtk.Align.START)
         title_label.set_margin_start(16)
         title_label.set_margin_top(16)
         title_label.set_margin_bottom(16)
+        title_label.add_css_class("title-2")
         sidebar.append(title_label)
         
-        # Navigation List
         nav_list = Gtk.ListBox()
         nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         nav_list.add_css_class("navigation-sidebar")
         
-        nav_items = ["Home", "Search", "Your Library", "Playlists"]
-        for item in nav_items:
+        nav_items = [("Home", self.on_nav_home), 
+                     ("Search", self.on_nav_search), 
+                     ("Your Library", self.on_nav_library), 
+                     ("Playlists", self.on_nav_playlists)]
+        
+        for item_name, callback in nav_items:
             row = Gtk.ListBoxRow()
-            label = Gtk.Label(label=item)
+            label = Gtk.Label(label=item_name)
             label.set_halign(Gtk.Align.START)
             label.set_margin_start(16)
             label.set_margin_top(8)
             label.set_margin_bottom(8)
             row.set_child(label)
+            row.connect("activate", callback)  # Add click handler
             nav_list.append(row)
-        
+            
         sidebar.append(nav_list)
         
-        # Add Folder Button
         add_folder_btn = Gtk.Button(label="Add Folder")
         add_folder_btn.set_margin_start(16)
         add_folder_btn.set_margin_end(16)
-        add_folder_btn.set_margin_top(8)
+        add_folder_btn.set_margin_top(12)
         add_folder_btn.connect("clicked", self.on_add_folder)
         sidebar.append(add_folder_btn)
         
-        # Spacer
         spacer = Gtk.Box()
         spacer.set_vexpand(True)
         sidebar.append(spacer)
         
         return sidebar
-    
+    def on_nav_home(self, row):
+        self.header_label.set_label("Good evening")
+        self.load_tracks_from_db()
+        
+    def on_nav_search(self, row):
+        self.header_label.set_label("Search")
+        # TODO: Implement search functionality
+        
+    def on_nav_library(self, row):
+        self.header_label.set_label("Your Library")
+        self.load_tracks_from_db()
+        
+    def on_nav_playlists(self, row):
+        self.header_label.set_label("Playlists")
+        # TODO: Implement playlists view
+
     def create_main_content(self):
         """Create the main content area (center)"""
         scrolled = Gtk.ScrolledWindow()
@@ -175,13 +204,11 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.content_box.set_margin_bottom(24)
         self.content_box.set_spacing(12)
         
-        # Header
         self.header_label = Gtk.Label(label="Good evening")
         self.header_label.set_halign(Gtk.Align.START)
         self.header_label.add_css_class("title-1")
         self.content_box.append(self.header_label)
         
-        # Loading label
         self.loading_label = Gtk.Label(label="Scanning for FLAC files...")
         self.loading_label.set_halign(Gtk.Align.CENTER)
         self.loading_label.set_valign(Gtk.Align.CENTER)
@@ -191,68 +218,108 @@ class FlacoffWindow(Adw.ApplicationWindow):
         
         scrolled.set_child(self.content_box)
         return scrolled
-    
+       
     def create_player_bar(self):
-        """Create the bottom player control bar"""
         player_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         player_bar.set_size_request(-1, 90)
+        player_bar.set_vexpand(False)
         player_bar.add_css_class("toolbar")
         player_bar.set_spacing(12)
         player_bar.set_margin_start(12)
         player_bar.set_margin_end(12)
+
+        # --- Far Left: Cover Art ---
+        cover_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        cover_frame.set_size_request(120, 120)
+        cover_frame.set_hexpand(False)
+        cover_frame.set_vexpand(False)
+        cover_frame.set_margin_end(16)
         
-        # Left: Track Info
+        self.cover_image = Gtk.Image()
+        self.cover_image.set_size_request(120, 120)
+        self.cover_image.set_pixel_size(120)  # for icon fallback
+        cover_frame.set_size_request(120, 120)
+        cover_frame.set_halign(Gtk.Align.START)
+        cover_frame.set_valign(Gtk.Align.CENTER)
+
+        cover_frame.append(self.cover_image)
+        player_bar.append(cover_frame)
+        # --- Left: Track Info ---
         track_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         track_info.set_hexpand(True)
-        
+
         self.track_title_label = Gtk.Label(label="No track playing")
         self.track_title_label.set_halign(Gtk.Align.START)
         self.track_title_label.add_css_class("heading")
         track_info.append(self.track_title_label)
-        
+
         self.track_artist_label = Gtk.Label(label="Select a track to play")
         self.track_artist_label.set_halign(Gtk.Align.START)
         self.track_artist_label.add_css_class("caption")
         track_info.append(self.track_artist_label)
-        
+
         player_bar.append(track_info)
-        
-        # Center: Playback Controls
+
+        # --- Center: Controls & Progress ---
+        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        center_box.set_hexpand(True)
+
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        controls.set_halign(Gtk.Align.CENTER)
         controls.set_spacing(12)
-        
+
         self.prev_btn = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic")
         self.prev_btn.connect("clicked", self.on_prev)
         controls.append(self.prev_btn)
-        
+
         self.play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
         self.play_btn.set_size_request(40, 40)
         self.play_btn.connect("clicked", self.on_play_pause)
         controls.append(self.play_btn)
-        
+
         self.next_btn = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic")
         self.next_btn.connect("clicked", self.on_next)
         controls.append(self.next_btn)
-        
-        player_bar.append(controls)
-        
-        # Right: Volume
-        # Right: Volume
+
+        center_box.append(controls)
+
+        # Progress Bar
+        progress_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        progress_box.set_spacing(8)
+
+        self.time_label_start = Gtk.Label(label="0:00")
+        self.time_label_start.add_css_class("caption")
+        progress_box.append(self.time_label_start)
+
+        self.progress_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.progress_scale.set_hexpand(True)
+        self.progress_scale.set_draw_value(False)
+        self.progress_scale.connect("value-changed", self.on_progress_changed)
+        progress_box.append(self.progress_scale)
+
+        self.time_label_end = Gtk.Label(label="0:00")
+        self.time_label_end.add_css_class("caption")
+        progress_box.append(self.time_label_end)
+
+        center_box.append(progress_box)
+        player_bar.append(center_box)
+
+        # --- Right: Volume ---
         volume_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         volume_box.set_hexpand(True)
         volume_box.set_halign(Gtk.Align.END)
-        
+
         volume_icon = Gtk.Image.new_from_icon_name("audio-volume-high-symbolic")
         volume_box.append(volume_icon)
-        
+
         self.volume_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume_scale.set_value(75)
         self.volume_scale.set_size_request(100, -1)
-        self.volume_scale.connect("value-changed", self.on_volume_changed) # Add this line
+        self.volume_scale.connect("value-changed", self.on_volume_changed)
         volume_box.append(self.volume_scale)
-        
+
         player_bar.append(volume_box)
-        
+
         return player_bar
     
     def on_add_folder(self, button):
@@ -271,11 +338,12 @@ class FlacoffWindow(Adw.ApplicationWindow):
                     self.loading_label.set_label(f"Scanning {path}...")
                     threading.Thread(target=self.scan_folder, args=(path,), daemon=True).start()
         except Exception as e:
-            print(f"Error selecting folder: {e}")
+            if "Dismissed by user" not in str(e):
+                print(f"Error selecting folder: {e}")
     
     def scan_library(self):
         """Initial library scan from database"""
-        # For now, just show the welcome message
+        self.load_tracks_from_db()
         return False
     
     def scan_folder(self, folder_path):
@@ -295,30 +363,35 @@ class FlacoffWindow(Adw.ApplicationWindow):
             try:
                 audio = FLAC(flac_path)
                 
-                # Extract metadata safely
                 title = audio.get('title', [Path(flac_path).stem])[0]
                 artist = audio.get('artist', ['Unknown Artist'])[0]
                 album = audio.get('album', ['Unknown Album'])[0]
                 genre = audio.get('genre', ['Unknown'])[0]
                 duration = audio.info.length
                 
-                # FIX: Handle full dates like "2014-09-09" or "2014"
                 raw_year = audio.get('date', ['0'])[0]
                 year = int(raw_year[:4]) if raw_year else 0
                 
-                # FIX: Handle track numbers like "1/12" or "01"
                 raw_track = audio.get('tracknumber', ['0'])[0]
                 track_number = int(raw_track.split('/')[0]) if raw_track else 0
 
-                # Insert into database
+                # --- Extract Cover Art ---
+                cover_path = None
+                if audio.pictures:
+                    import hashlib
+                    file_hash = hashlib.md5(flac_path.encode()).hexdigest()
+                    cover_path = os.path.join(self.cover_cache, f"{file_hash}.jpg")
+                    
+                    with open(cover_path, 'wb') as f:
+                        f.write(audio.pictures[0].data)
+
                 cursor.execute('''
                     INSERT OR REPLACE INTO tracks 
-                    (file_path, title, artist, album, duration, year, genre, track_number)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (file_path, title, artist, album, duration, year, genre, track_number, cover_path)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (flac_path, title, artist, album, duration, 
-                      year, genre, track_number))
+                      year, genre, track_number, cover_path))
                 
-                # Update UI progress
                 if i % 10 == 0:
                     GLib.idle_add(self.loading_label.set_label, 
                                  f"Processing {i+1}/{len(flac_files)}...")
@@ -329,7 +402,6 @@ class FlacoffWindow(Adw.ApplicationWindow):
         conn.commit()
         conn.close()
         
-        # Load and display tracks
         GLib.idle_add(self.load_tracks_from_db)
     
     def load_tracks_from_db(self):
@@ -337,16 +409,13 @@ class FlacoffWindow(Adw.ApplicationWindow):
         conn = sqlite3.connect(self.get_application().db_path)
         cursor = conn.cursor()
         
-        # FIX: Added file_path to the SELECT query
-        cursor.execute('SELECT id, title, artist, album, duration, file_path FROM tracks ORDER BY artist, album, track_number')
+        cursor.execute('SELECT id, title, artist, album, duration, file_path, cover_path FROM tracks ORDER BY artist, album, track_number')
         self.tracks = cursor.fetchall()
         conn.close()
         
-        # Clear content
         while self.content_box.get_last_child():
             self.content_box.remove(self.content_box.get_last_child())
         
-        # Header
         header = Gtk.Label(label=f"Your Library ({len(self.tracks)} tracks)")
         header.set_halign(Gtk.Align.START)
         header.add_css_class("title-1")
@@ -361,17 +430,30 @@ class FlacoffWindow(Adw.ApplicationWindow):
             self.content_box.append(label)
             return
         
-        # Create track list
         list_box = Gtk.ListBox()
         list_box.set_selection_mode(Gtk.SelectionMode.SINGLE)
         list_box.add_css_class("content-list")
         
         for track in self.tracks:
-            track_id, title, artist, album, duration, file_path = track
+            track_id, title, artist, album, duration, file_path, cover_path = track
             row = self.create_track_row(track_id, title, artist, album, duration, file_path)
             list_box.append(row)
         
         self.content_box.append(list_box)
+
+    def load_cover_art(self, cover_path):
+        SIZE = 120
+        if cover_path and os.path.exists(cover_path):
+            try:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    cover_path, SIZE, SIZE, preserve_aspect_ratio=False
+                )
+                self.cover_image.set_from_pixbuf(pixbuf)
+            except Exception as e:
+                print(f"Error loading cover: {e}")
+                self.cover_image.set_from_icon_name("audio-x-generic-symbolic")
+        else:
+            self.cover_image.set_from_icon_name("audio-x-generic-symbolic")
 
     def create_track_row(self, track_id, title, artist, album, duration, file_path):
         """Create a track list row with a dedicated play button"""
@@ -384,7 +466,6 @@ class FlacoffWindow(Adw.ApplicationWindow):
         box.set_margin_top(8)
         box.set_margin_bottom(8)
         
-        # Title and artist
         text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         text_box.set_hexpand(True)
         
@@ -399,13 +480,11 @@ class FlacoffWindow(Adw.ApplicationWindow):
         
         box.append(text_box)
         
-        # Dedicated Play Button
         play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
         play_btn.set_valign(Gtk.Align.CENTER)
         play_btn.connect("clicked", self.on_play_track_clicked, file_path, title, artist)
         box.append(play_btn)
         
-        # Duration
         duration_label = Gtk.Label(label=self.format_duration(duration))
         duration_label.add_css_class("caption")
         box.append(duration_label)
@@ -413,57 +492,130 @@ class FlacoffWindow(Adw.ApplicationWindow):
         row.set_child(box)
         return row
     
-    def on_track_clicked(self, gesture, n_press, x, y, track_id, title, artist):
-        """Handle track click"""
-        self.on_track_activated(None, track_id, title, artist)
-    
     def format_duration(self, seconds):
         """Format duration as MM:SS"""
         mins = int(seconds // 60)
         secs = int(seconds % 60)
         return f"{mins}:{secs:02d}"
     
-    def on_track_activated(self, row, track_id, title, artist):
-        """Handle track selection"""
-        self.current_track = track_id
-        self.track_title_label.set_label(title)
-        self.track_artist_label.set_label(artist)
-        self.play_btn.set_icon_name("media-playback-pause-symbolic")
-    
     def on_play_track_clicked(self, button, file_path, title, artist):
-        """Play a specific track when its row button is clicked"""
+        for i, track in enumerate(self.tracks):
+            if track[5] == file_path:
+                self.current_track_index = i
+                break
+                
+        track = self.tracks[self.current_track_index]
+        track_id, title, artist, album, duration, file_path, cover_path = track
+        
         self.track_title_label.set_label(title)
         self.track_artist_label.set_label(artist)
         self.play_btn.set_icon_name("media-playback-pause-symbolic")
+        self.is_playing = True
         
-        # Set URI and play (GStreamer handles FLAC losslessly)
+        self.load_cover_art(cover_path)
+        
         uri = "file://" + file_path
+        
+        # FIX: Reset player state before loading new track
+        self.player.set_state(Gst.State.NULL)
         self.player.set_property("uri", uri)
         self.player.set_state(Gst.State.PLAYING)
+        
+        if not hasattr(self, 'progress_timeout_id'):
+            self.progress_timeout_id = GLib.timeout_add(500, self.update_progress)
 
     def on_play_pause(self, button):
-        """Toggle play/pause from the bottom bar"""
-        current_state = self.player.get_state(0).state
-        
-        if current_state == Gst.State.PLAYING:
+        if self.is_playing:
             self.player.set_state(Gst.State.PAUSED)
             self.play_btn.set_icon_name("media-playback-start-symbolic")
+            self.is_playing = False
         else:
             self.player.set_state(Gst.State.PLAYING)
             self.play_btn.set_icon_name("media-playback-pause-symbolic")
-            
-    def on_prev(self, button):
-        # TODO: Implement previous track logic
-        pass
-        
-    def on_next(self, button):
-        # TODO: Implement next track logic
-        pass
+            self.is_playing = True
+
     def on_volume_changed(self, scale):
         """Update GStreamer volume when slider moves"""
-        # GTK scale is 0-100, GStreamer expects 0.0 to 1.0 for normal volume
         volume = scale.get_value() / 100.0
         self.player.set_property("volume", volume)
+
+    def update_progress(self):
+        """Poll GStreamer for current position and duration"""
+        if not self.is_playing or self.is_interacting:
+            return True
+            
+        success_pos, position = self.player.query_position(Gst.Format.TIME)
+        success_dur, duration = self.player.query_duration(Gst.Format.TIME)
+        
+        if success_pos and success_dur and duration > 0:
+            self.time_label_start.set_label(self.format_time(position))
+            self.time_label_end.set_label(self.format_time(duration))
+            
+            self.progress_scale.handler_block_by_func(self.on_progress_changed)
+            self.progress_scale.set_range(0, duration / Gst.SECOND)
+            self.progress_scale.set_value(position / Gst.SECOND)
+            self.progress_scale.handler_unblock_by_func(self.on_progress_changed)
+            
+        return True
+
+    def format_time(self, ns):
+        """Format nanoseconds to M:SS"""
+        seconds = int(ns / Gst.SECOND)
+        mins = seconds // 60
+        secs = seconds % 60
+        return f"{mins}:{secs:02d}"
+
+    def on_progress_changed(self, scale):
+        """Handle progress bar movement with a 200ms debounce"""
+        self.is_interacting = True
+        
+        val = scale.get_value()
+        self.time_label_start.set_label(self.format_time(val * Gst.SECOND))
+        
+        if self.seek_timeout_id:
+            GLib.source_remove(self.seek_timeout_id)
+        
+        self.seek_timeout_id = GLib.timeout_add(200, self.perform_seek)
+
+    def perform_seek(self):
+        """Actually seek the audio after the user stops dragging"""
+        self.is_interacting = False
+        seek_time = self.progress_scale.get_value() * Gst.SECOND
+        
+        self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, seek_time)
+        self.seek_timeout_id = None
+        return False
+
+    def on_next(self, button):
+        """Play next track"""
+        if self.current_track_index < len(self.tracks) - 1:
+            self.current_track_index += 1
+            self.play_current_track()
+
+    def on_prev(self, button):
+        """Play previous track"""
+        if self.current_track_index > 0:
+            self.current_track_index -= 1
+            self.play_current_track()
+
+    def play_current_track(self):
+        """Helper to play the track at current_track_index"""
+        track = self.tracks[self.current_track_index]
+        
+        track_id, title, artist, album, duration, file_path, cover_path = track
+        
+        self.track_title_label.set_label(title)
+        self.track_artist_label.set_label(artist)
+        self.play_btn.set_icon_name("media-playback-pause-symbolic")
+        self.is_playing = True
+        
+        self.load_cover_art(cover_path)
+        
+        uri = "file://" + file_path
+        
+        self.player.set_state(Gst.State.NULL)
+        self.player.set_property("uri", uri)
+        self.player.set_state(Gst.State.PLAYING)
 
 if __name__ == "__main__":
     Gst.init(None)
