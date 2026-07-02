@@ -246,10 +246,11 @@ class FlacoffWindow(Adw.ApplicationWindow):
             next_child = child.get_next_sibling()
             self.content_stack.remove(child)
             child = next_child
-            
+
         self.build_home_page()
         self.build_songs_page()
         self.build_albums_page()
+        self.build_playlists_page()  # <-- This was missing
         self.content_stack.set_visible_child_name("home_page")
 
     def build_home_page(self):
@@ -271,39 +272,42 @@ class FlacoffWindow(Adw.ApplicationWindow):
         grid.set_column_spacing(16)
         grid.set_row_spacing(16)
         grid.set_max_children_per_line(4)
-        # Force FlowBox to respect child sizes
         grid.set_halign(Gtk.Align.START)
         
         for album, artist, cover in self.db.get_recent_albums():
+            # Find the first track for this album to get the song title
+            first_track = next((t for t in self.tracks if t[3] == album), None)
+            if not first_track:
+                continue
+
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             card.set_size_request(150, 220)
             card.set_hexpand(False)
             card.set_vexpand(False)
             
-            # Use pixel_size which Gtk.Image actually respects
+            # YOUR WORKING COVER ART METHOD
             if cover and os.path.exists(cover):
                 pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(cover, 150, 150, False)
                 img = Gtk.Image.new_from_pixbuf(pb)
             else:
                 img = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
             
-            img.set_pixel_size(150)  # This is KEY for Gtk.Image
+            img.set_pixel_size(150)
             img.set_size_request(150, 150)
             card.append(img)
             
-            alb_label = Gtk.Label(label=album)
-            alb_label.set_ellipsize(3)
-            card.append(alb_label)
+            # FIX: Show song title instead of album name
+            title_label = Gtk.Label(label=first_track[1])
+            title_label.set_ellipsize(3)
+            card.append(title_label)
             
-            art_label = Gtk.Label(label=artist)
+            art_label = Gtk.Label(label=first_track[2])
             art_label.add_css_class("caption")
             card.append(art_label)
             
             play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
             play_btn.set_halign(Gtk.Align.CENTER)
-            first_track = next((t for t in self.tracks if t[3] == album), None)
-            if first_track:
-                play_btn.connect("clicked", self.on_play_track_clicked, first_track[5], first_track[1], first_track[2], first_track[6])
+            play_btn.connect("clicked", self.on_play_track_clicked, first_track[5], first_track[1], first_track[2], first_track[6])
             card.append(play_btn)
             
             grid.append(card)
@@ -313,20 +317,84 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.content_stack.add_named(page, "home_page")
 
     def build_albums_page(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.set_margin_start(24)
-        page.set_margin_top(24)
-        label = Gtk.Label(label="Albums View (Coming Soon)")
-        page.append(label)
+        existing = self.content_stack.get_child_by_name("albums_page")
+        if existing:
+            self.content_stack.remove(existing)
+
+        page = Gtk.ScrolledWindow()
+        page.set_hexpand(True)
+        page.set_vexpand(True)
+        
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_margin_start(24)
+        box.set_margin_top(24)
+        box.set_spacing(16)
+        
+        header = Gtk.Label(label="All Albums")
+        header.set_halign(Gtk.Align.START)
+        header.add_css_class("title-1")
+        box.append(header)
+
+        grid = Gtk.Grid()
+        grid.set_column_spacing(16)
+        grid.set_row_spacing(16)
+        
+        col = 0
+        row = 0
+        max_cols = 5
+        
+        albums = self.db.get_all_albums()
+        
+        for album, artist, cover, year, genre in albums:
+            card_wrapper = Gtk.Box()
+            card_wrapper.set_size_request(150, 220)
+            card_wrapper.set_hexpand(False)
+            card_wrapper.set_vexpand(False)
+            
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            
+            img_wrapper = Gtk.Box()
+            img_wrapper.set_size_request(150, 150)
+            img_wrapper.set_hexpand(False)
+            img_wrapper.set_vexpand(False)
+            
+            if cover and os.path.exists(cover):
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(cover, 150, 150, False)
+                img = Gtk.Image.new_from_pixbuf(pb)
+            else:
+                img = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
+                img.set_pixel_size(150)
+            
+            img.set_size_request(150, 150)
+            img_wrapper.append(img)
+            card.append(img_wrapper)
+            
+            alb_label = Gtk.Label(label=album)
+            alb_label.set_ellipsize(3)
+            card.append(alb_label)
+            
+            art_label = Gtk.Label(label=artist)
+            art_label.add_css_class("caption")
+            card.append(art_label)
+            
+            card_wrapper.append(card)
+            grid.attach(card_wrapper, col, row, 1, 1)
+            
+            col += 1
+            if col >= max_cols:
+                col = 0
+                row += 1
+                
+        box.append(grid)
+        page.set_child(box)
         self.content_stack.add_named(page, "albums_page")
 
     def build_songs_page(self, tracks=None):
         tracks = self.tracks if tracks is None else tracks
-
         existing = self.content_stack.get_child_by_name("songs_page")
         if existing:
             self.content_stack.remove(existing)
-
+            
         page = Gtk.ScrolledWindow()
         page.set_hexpand(True)
         page.set_vexpand(True)
@@ -340,7 +408,7 @@ class FlacoffWindow(Adw.ApplicationWindow):
         header.set_halign(Gtk.Align.START)
         header.add_css_class("title-1")
         box.append(header)
-        
+
         for t in tracks:
             row = Gtk.ListBoxRow()
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
@@ -348,6 +416,30 @@ class FlacoffWindow(Adw.ApplicationWindow):
             hbox.set_margin_top(4)
             hbox.set_margin_bottom(4)
             
+            # Cover art using Gtk.Picture (better for images)
+            cover_box = Gtk.Box()
+            cover_box.set_size_request(48, 48)
+            cover_box.set_hexpand(False)
+            cover_box.set_vexpand(False)
+            
+            if t[6] and os.path.exists(t[6]):
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(t[6], 48, 48, False)
+                cover = Gtk.Picture.new_for_pixbuf(pb)
+            else:
+                cover = Gtk.Picture.new_for_pixbuf(
+                    GdkPixbuf.Pixbuf.new_from_resource_at_scale(
+                        "/org/gnome/music/icons/missing-cover.png", 48, 48, False
+                    ) if False else 
+                    GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        "/usr/share/icons/Adwaita/symbolic/status/audio-volume-high-symbolic.svg", 48, 48, False
+                    )
+                )
+            
+            cover.set_can_shrink(False)
+            cover_box.append(cover)
+            hbox.append(cover_box)
+            
+            # Text
             title_lbl = Gtk.Label(label=t[1])
             title_lbl.set_halign(Gtk.Align.START)
             hbox.append(title_lbl)
@@ -358,6 +450,7 @@ class FlacoffWindow(Adw.ApplicationWindow):
             
             hbox.set_hexpand(True)
             
+            # Play button
             play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
             play.connect("clicked", self.on_play_track_clicked, t[5], t[1], t[2], t[6])
             hbox.append(play)
@@ -369,11 +462,100 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.content_stack.add_named(page, "songs_page")
     
     def build_playlists_page(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.set_margin_start(24)
-        page.set_margin_top(24)
-        label = Gtk.Label(label="Playlists View (Coming Soon)")
-        page.append(label)
+        existing = self.content_stack.get_child_by_name("playlists_page")
+        if existing:
+            self.content_stack.remove(existing)
+
+        page = Gtk.ScrolledWindow()
+        page.set_hexpand(True)
+        page.set_vexpand(True)
+        
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_margin_start(24)
+        box.set_margin_top(24)
+        box.set_spacing(16)
+        
+        header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        header_box.set_spacing(12)
+        
+        header = Gtk.Label(label="Playlists")
+        header.set_halign(Gtk.Align.START)
+        header.add_css_class("title-1")
+        header_box.append(header)
+        
+        create_btn = Gtk.Button.new_from_icon_name("list-add-symbolic")
+        create_btn.set_tooltip_text("Create Playlist")
+        create_btn.connect("clicked", self.on_create_playlist)
+        header_box.append(create_btn)
+        
+        box.append(header_box)
+
+        grid = Gtk.Grid()
+        grid.set_column_spacing(16)
+        grid.set_row_spacing(16)
+        
+        col = 0
+        row = 0
+        max_cols = 5
+        
+        playlists = self.db.get_all_playlists()
+        
+        for playlist_id, name, created in playlists:
+            card_wrapper = Gtk.Box()
+            card_wrapper.set_size_request(150, 220)
+            card_wrapper.set_hexpand(False)
+            card_wrapper.set_vexpand(False)
+            
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            
+            cover = self.db.get_playlist_cover(playlist_id)
+            
+            img_wrapper = Gtk.Box()
+            img_wrapper.set_size_request(150, 150)
+            img_wrapper.set_hexpand(False)
+            img_wrapper.set_vexpand(False)
+            
+            if cover and os.path.exists(cover):
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(cover, 150, 150, False)
+                img = Gtk.Image.new_from_pixbuf(pb)
+            else:
+                img = Gtk.Image.new_from_icon_name("folder-music-symbolic")
+                img.set_pixel_size(150)
+            
+            img.set_size_request(150, 150)
+            img_wrapper.append(img)
+            card.append(img_wrapper)
+            
+            name_label = Gtk.Label(label=name)
+            name_label.set_ellipsize(3)
+            card.append(name_label)
+            
+            tracks = self.db.get_playlist_tracks(playlist_id)
+            count_label = Gtk.Label(label=f"{len(tracks)} songs")
+            count_label.add_css_class("caption")
+            card.append(count_label)
+            
+            play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
+            play_btn.set_halign(Gtk.Align.CENTER)
+            play_btn.connect("clicked", self.on_play_playlist, playlist_id)
+            card.append(play_btn)
+            
+            delete_btn = Gtk.Button.new_from_icon_name("user-trash-symbolic")
+            delete_btn.set_halign(Gtk.Align.CENTER)
+            delete_btn.add_css_class("destructive-action")
+            delete_btn.connect("clicked", self.on_delete_playlist, playlist_id)
+            card.append(delete_btn)
+            
+            card_wrapper.append(card)
+            grid.attach(card_wrapper, col, row, 1, 1)
+            
+            col += 1
+            if col >= max_cols:
+                col = 0
+                row += 1
+                
+        box.append(grid)
+        page.set_child(box)
         self.content_stack.add_named(page, "playlists_page")
         
     def on_search_changed(self, entry):
@@ -492,3 +674,71 @@ class FlacoffWindow(Adw.ApplicationWindow):
                 GLib.timeout_add(2000, self.load_library)
         except Exception as e:
             if "Dismissed" not in str(e): print(e)
+
+    def on_create_playlist(self, btn):
+        dialog = Gtk.Dialog(
+            title="Create Playlist",
+            transient_for=self
+        )
+        dialog.set_modal(True)
+        dialog.set_default_size(300, 120)
+        
+        box = dialog.get_content_area()
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("Playlist name")
+        entry.set_margin_start(12)
+        entry.set_margin_end(12)
+        entry.set_margin_top(12)
+        entry.set_margin_bottom(12)
+        box.append(entry)
+        
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Create", Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        
+        def on_response(dialog, response):
+            if response == Gtk.ResponseType.OK:
+                name = entry.get_text().strip()
+                if name:
+                    if self.db.create_playlist(name):
+                        self.build_playlists_page()
+                    else:
+                        error_dialog = Gtk.MessageDialog(
+                            transient_for=self,
+                            modal=True,
+                            message_type=Gtk.MessageType.ERROR,
+                            buttons=Gtk.ButtonsType.OK,
+                            text="Playlist already exists"
+                        )
+                        error_dialog.connect("response", lambda d, r: d.destroy())
+                        error_dialog.present()
+            dialog.destroy()
+        
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def on_delete_playlist(self, btn, playlist_id):
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text="Delete this playlist?"
+        )
+        
+        def on_response(dialog, response):
+            if response == Gtk.ResponseType.YES:
+                self.db.delete_playlist(playlist_id)
+                self.build_playlists_page()
+            dialog.destroy()
+        
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def on_play_playlist(self, btn, playlist_id):
+        tracks = self.db.get_playlist_tracks(playlist_id)
+        if tracks:
+            # Convert to same format as self.tracks
+            self.tracks = [(t[0], t[1], t[2], t[3], t[4], t[5], t[6]) for t in tracks]
+            self.current_track_index = 0
+            self.play_current()
