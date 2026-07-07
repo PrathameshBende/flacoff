@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Flacoff
+Exec=flacoff
+Icon=flacoff
+Type=Application
+Categories=AudioVideo;Audio;Player;
+Comment=Offline music player for FLAC files
+Terminal=false
