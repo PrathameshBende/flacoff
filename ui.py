@@ -406,9 +406,15 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.content_stack.add_named(page, "albums_page")
 
     def on_album_clicked(self, gesture, n_press, x, y, album, artist, cover):
-        self.open_album_detail(album, artist, cover)
+        # Get all albums for auto-switching
+        all_albums_data = self.db.get_all_albums()
+        # Get tracks for this specific album
+        album_tracks = self.db.get_album_tracks(album)
+        # Convert to standard format
+        self.tracks = [(t[0], t[1], t[2], t[3], t[4], t[5], t[6]) for t in album_tracks]
+        self.open_album_detail(album, artist, cover, all_albums_data)
 
-    def open_album_detail(self, album_name, artist, cover):
+    def open_album_detail(self, album_name, artist, cover, all_albums_data=None):
         existing = self.content_stack.get_child_by_name("album_detail_page")
         if existing:
             self.content_stack.remove(existing)
@@ -436,7 +442,7 @@ class FlacoffWindow(Adw.ApplicationWindow):
         header_box.append(title_lbl)
         box.append(header_box)
         
-        # Album Info (Large Cover + Text)
+        # Album Info
         info_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         info_box.set_spacing(24)
         info_box.set_margin_bottom(24)
@@ -470,21 +476,22 @@ class FlacoffWindow(Adw.ApplicationWindow):
         art_lbl.add_css_class("caption")
         text_box.append(art_lbl)
         
-        # Play Album Button
+        # Get album tracks
         tracks = self.db.get_album_tracks(album_name)
+        
         if tracks:
             first_track = tracks[0]
             play_album_btn = Gtk.Button(label="Play")
             play_album_btn.add_css_class("suggested-action")
             play_album_btn.set_halign(Gtk.Align.START)
             play_album_btn.set_margin_top(16)
-            play_album_btn.connect("clicked", self.on_play_track_clicked, first_track[5], first_track[1], first_track[2], first_track[6])
+            play_album_btn.connect("clicked", self.on_play_track_clicked, first_track[5], first_track[1], first_track[2], first_track[6], 'album', tracks, all_albums_data)
             text_box.append(play_album_btn)
             
         info_box.append(text_box)
         box.append(info_box)
         
-        # Track List (Same UI as Songs Page)
+        # Track List
         track_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         track_list_box.set_spacing(8)
         
@@ -527,11 +534,11 @@ class FlacoffWindow(Adw.ApplicationWindow):
             spacer.set_hexpand(True)
             row_box.append(spacer)
             
-            # Play Button
+            # Play Button - Pass album mode
             play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
             play.set_hexpand(False)
             play.set_vexpand(False)
-            play.connect("clicked", self.on_play_track_clicked, t[5], t[1], t[2], t[6])
+            play.connect("clicked", self.on_play_track_clicked, t[5], t[1], t[2], t[6], 'album', tracks, all_albums_data)
             row_box.append(play)
             
             track_list_box.append(row_box)
@@ -708,6 +715,10 @@ class FlacoffWindow(Adw.ApplicationWindow):
         self.content_stack.add_named(page, "playlists_page")
 
     def on_playlist_clicked(self, gesture, n_press, x, y, playlist_id, playlist_name):
+        # Get playlist tracks
+        playlist_tracks = self.db.get_playlist_tracks(playlist_id)
+        # Convert to same format as self.tracks
+        self.tracks = [(t[0], t[1], t[2], t[3], t[4], t[5], t[6]) for t in playlist_tracks]
         self.open_playlist_detail(playlist_id, playlist_name)
 
     def open_playlist_detail(self, playlist_id, playlist_name):
@@ -740,6 +751,8 @@ class FlacoffWindow(Adw.ApplicationWindow):
         
         # Track List
         tracks = self.db.get_playlist_tracks(playlist_id)
+        # Convert to standard format
+        track_list = [(t[0], t[1], t[2], t[3], t[4], t[5], t[6]) for t in tracks]
         
         if not tracks:
             empty_lbl = Gtk.Label(label="This playlist is empty")
@@ -789,14 +802,14 @@ class FlacoffWindow(Adw.ApplicationWindow):
                 spacer.set_hexpand(True)
                 row_box.append(spacer)
                 
-                # Play Button
+                # Play Button - Pass playlist mode
                 play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
                 play.set_hexpand(False)
                 play.set_vexpand(False)
-                play.connect("clicked", self.on_play_track_clicked, t[5], t[1], t[2], t[6])
+                play.connect("clicked", self.on_play_track_clicked, t[5], t[1], t[2], t[6], 'playlist')
                 row_box.append(play)
                 
-                # NEW: Remove from Playlist Button
+                # Remove button
                 remove_btn = Gtk.Button.new_from_icon_name("list-remove-symbolic")
                 remove_btn.set_tooltip_text("Remove from playlist")
                 remove_btn.set_hexpand(False)
@@ -885,19 +898,21 @@ class FlacoffWindow(Adw.ApplicationWindow):
         if not track_data:
             return
         
-        # FIX: Mark this track as played immediately so it doesn't show in 'Up Next'
-        if hasattr(self, 'queue_manager') and queue_mode == 'home':
-            track_id = track_data[0]
-            if track_id not in self.queue_manager.played_tracks:
-                self.queue_manager.played_tracks.append(track_id)
+        current_id = track_data[0]
 
-        # Initialize queue based on mode
+        # Mark as played immediately (for home mode)
+        if hasattr(self, 'queue_manager') and queue_mode == 'home':
+            if current_id not in self.queue_manager.played_tracks:
+                self.queue_manager.played_tracks.append(current_id)
+
+        # Initialize queue based on mode, passing current_id
         if queue_mode == 'home':
-            self.queue_manager.set_home_queue(self.tracks)
+            self.queue_manager.set_home_queue(self.tracks, current_id)
         elif queue_mode == 'album' and album_tracks:
-            self.queue_manager.set_album_queue(album_tracks, all_albums)
+            album_tracks_formatted = [(t[0], t[1], t[2], t[3], t[4], t[5], t[6]) for t in album_tracks]
+            self.queue_manager.set_album_queue(album_tracks_formatted, all_albums, current_id)
         elif queue_mode == 'playlist':
-            self.queue_manager.set_playlist_queue(self.tracks)
+            self.queue_manager.set_playlist_queue(self.tracks, current_id)
         
         self.track_title_label.set_label(title)
         self.track_artist_label.set_label(artist)
