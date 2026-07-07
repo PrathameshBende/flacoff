@@ -13,16 +13,6 @@ class Database:
         os.makedirs(self.cover_cache, exist_ok=True)
         self.setup_database()
 
-    def setup_database(self):
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute('''CREATE TABLE IF NOT EXISTS tracks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, file_path TEXT UNIQUE, title TEXT, 
-            artist TEXT, album TEXT, duration REAL, year INTEGER, genre TEXT, 
-            track_number INTEGER, cover_path TEXT, added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-        conn.commit()
-        conn.close()
-
     def get_all_tracks(self):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
@@ -91,58 +81,72 @@ class Database:
             artist TEXT, album TEXT, duration REAL, year INTEGER, genre TEXT, 
             track_number INTEGER, cover_path TEXT, added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
         
-        # Add playlists table
+        # Add these two tables for playlists
         cursor.execute('''CREATE TABLE IF NOT EXISTS playlists (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, 
-            name TEXT UNIQUE, 
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, 
             created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-        
-        # Add playlist_tracks junction table
         cursor.execute('''CREATE TABLE IF NOT EXISTS playlist_tracks (
-            playlist_id INTEGER,
-            track_id INTEGER,
-            position INTEGER,
+            playlist_id INTEGER, track_id INTEGER, position INTEGER,
             PRIMARY KEY (playlist_id, track_id),
             FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE,
             FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE)''')
-        
+            
         conn.commit()
         conn.close()
 
-    def get_all_albums(self):
-        """Get all unique albums"""
+    def remove_track_from_playlist(self, playlist_id, track_id):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
-        cursor.execute('''SELECT DISTINCT album, artist, cover_path, year, genre 
-                        FROM tracks 
-                        WHERE album != 'Unknown Album'
-                        ORDER BY album''')
-        albums = cursor.fetchall()
+        cursor.execute('DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?',
+                    (playlist_id, track_id))
+        conn.commit()
         conn.close()
-        return albums
-
-    def get_album_tracks(self, album_name):
-        """Get all tracks from a specific album"""
+    
+    def get_recent_tracks(self, limit=10):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
-        cursor.execute('''SELECT id, title, artist, album, duration, file_path, cover_path 
-                        FROM tracks 
-                        WHERE album = ? 
-                        ORDER BY track_number''', (album_name,))
+        cursor.execute('SELECT id, title, artist, album, duration, file_path, cover_path FROM tracks ORDER BY added_date DESC LIMIT ?', (limit,))
         tracks = cursor.fetchall()
         conn.close()
         return tracks
+    
+    def get_all_albums(self):
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        # Group by album/artist to ignore different cover paths for the same album
+        cursor.execute('''SELECT album, artist, MIN(cover_path) FROM tracks 
+                          WHERE album != 'Unknown Album' 
+                          GROUP BY album, artist 
+                          ORDER BY album''')
+        albums = cursor.fetchall()
+        conn.close()
+        return albums
+    
+    def get_album_tracks(self, album_name):
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute('''SELECT id, title, artist, album, duration, file_path, cover_path 
+                          FROM tracks WHERE album = ? ORDER BY track_number''', (album_name,))
+        tracks = cursor.fetchall()
+        conn.close()
+        return tracks
+    def get_all_playlists(self):
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute('SELECT id, name, created_date FROM playlists ORDER BY name')
+        playlists = cursor.fetchall()
+        conn.close()
+        return playlists
 
-    # Playlist methods
     def create_playlist(self, name):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         try:
             cursor.execute('INSERT INTO playlists (name) VALUES (?)', (name,))
             conn.commit()
-            return True
+            return cursor.lastrowid
         except sqlite3.IntegrityError:
-            return False
+            return None
         finally:
             conn.close()
 
@@ -154,28 +158,12 @@ class Database:
         conn.commit()
         conn.close()
 
-    def get_all_playlists(self):
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute('SELECT id, name, created_date FROM playlists ORDER BY name')
-        playlists = cursor.fetchall()
-        conn.close()
-        return playlists
-
     def add_track_to_playlist(self, playlist_id, track_id):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
-                        SELECT ?, ?, COALESCE(MAX(position), 0) + 1 FROM playlist_tracks WHERE playlist_id = ?''',
-                    (playlist_id, track_id, playlist_id))
-        conn.commit()
-        conn.close()
-
-    def remove_track_from_playlist(self, playlist_id, track_id):
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute('DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?',
-                    (playlist_id, track_id))
+                          SELECT ?, ?, COALESCE(MAX(position), 0) + 1 FROM playlist_tracks WHERE playlist_id = ?''',
+                       (playlist_id, track_id, playlist_id))
         conn.commit()
         conn.close()
 
@@ -183,21 +171,20 @@ class Database:
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''SELECT t.id, t.title, t.artist, t.album, t.duration, t.file_path, t.cover_path
-                        FROM tracks t
-                        JOIN playlist_tracks pt ON t.id = pt.track_id
-                        WHERE pt.playlist_id = ?
-                        ORDER BY pt.position''', (playlist_id,))
+                          FROM tracks t
+                          JOIN playlist_tracks pt ON t.id = pt.track_id
+                          WHERE pt.playlist_id = ?
+                          ORDER BY pt.position''', (playlist_id,))
         tracks = cursor.fetchall()
         conn.close()
         return tracks
 
     def get_playlist_cover(self, playlist_id):
-        """Get cover from first track in playlist"""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''SELECT t.cover_path FROM tracks t
-                        JOIN playlist_tracks pt ON t.id = pt.track_id
-                        WHERE pt.playlist_id = ? LIMIT 1''', (playlist_id,))
+                          JOIN playlist_tracks pt ON t.id = pt.track_id
+                          WHERE pt.playlist_id = ? LIMIT 1''', (playlist_id,))
         result = cursor.fetchone()
         conn.close()
         return result[0] if result else None
