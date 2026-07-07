@@ -101,7 +101,7 @@ class Database:
                     (playlist_id, track_id))
         conn.commit()
         conn.close()
-    
+        
     def get_recent_tracks(self, limit=10):
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
