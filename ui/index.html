@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flacoff</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="tb-left">
+        <button class="nav-arrow" id="back-btn" title="Go back" data-icon="back"></button>
+        <button class="nav-arrow" id="fwd-btn" title="Go forward" data-icon="fwd"></button>
+      </div>
+      <div class="tb-center">
+        <button class="home-btn" id="home-btn" title="Home" data-icon="home"></button>
+        <label class="search" id="search-box">
+          <span data-icon="search"></span>
+          <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" spellcheck="false">
+          <span class="search-sep"></span>
+          <button class="browse-btn" id="browse-btn" title="Browse" data-icon="browse"></button>
+        </label>
+      </div>
+      <div class="tb-right">
+        <div id="scan-pill" hidden></div>
+        <button class="tb-icon" id="folders-btn" title="Library folders" data-icon="folder"></button>
+      </div>
+    </header>
+
+    <aside id="library">
+      <div class="lib-head">
+        <button class="lib-title" id="lib-title" title="Your Library"><span data-icon="library"></span><span>Your Library</span></button>
+        <button class="lib-create" id="lib-create" title="Create playlist"><span data-icon="plus"></span><span>Create</span></button>
+      </div>
+      <div class="lib-chips" id="lib-chips">
+        <button class="chip" data-filter="playlist">Playlists</button>
+        <button class="chip" data-filter="album">Albums</button>
+        <button class="chip" data-filter="artist">Artists</button>
+      </div>
+      <div class="lib-tools">
+        <label class="lib-search" id="lib-search"><span data-icon="search"></span><input id="lib-search-input" placeholder="Search in Your Library" spellcheck="false"></label>
+        <button class="lib-sort" id="lib-sort"><span id="lib-sort-label">Recents</span><span data-icon="list"></span></button>
+      </div>
+      <div id="lib-list"></div>
+    </aside>
+
+    <main id="main">
+      <div id="main-sticky"></div>
+      <div id="view" tabindex="-1"></div>
+    </main>
+
+    <aside id="right"></aside>
+
+    <footer id="player">
+      <div class="pl-left" id="pl-track"></div>
+      <div class="pl-center">
+        <div class="pl-controls">
+          <button class="ctl" id="shuffle-btn" title="Enable shuffle" data-icon="shuffle"></button>
+          <button class="ctl" id="prev-btn" title="Previous" data-icon="prev"></button>
+          <button class="play-btn" id="play-btn" title="Play"><span class="i-play" data-icon="play"></span><span class="i-pause" data-icon="pause"></span></button>
+          <button class="ctl" id="next-btn" title="Next" data-icon="next"></button>
+          <button class="ctl" id="repeat-btn" title="Enable repeat"><span data-icon="repeat"></span><span class="repeat-one">1</span></button>
+        </div>
+        <div class="pl-progress">
+          <span id="time-pos">-:--</span>
+          <input type="range" id="seek" min="0" max="1" step="0.1" value="0" class="slider">
+          <span id="time-dur">-:--</span>
+        </div>
+      </div>
+      <div class="pl-right">
+        <button class="ctl" id="np-btn" title="Now playing view" data-icon="npview"></button>
+        <button class="ctl" id="queue-btn" title="Queue" data-icon="queue"></button>
+        <button class="ctl" id="mute-btn" title="Mute"><span class="i-vol" data-icon="volume"></span><span class="i-mute" data-icon="mute"></span></button>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="0.75" class="slider vol">
+      </div>
+    </footer>
+  </div>
+
+  <div id="menu" class="menu" hidden></div>
+  <div id="modal-root"></div>
+  <div id="toasts"></div>
+  <div id="tooltip" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
