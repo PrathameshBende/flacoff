@@ -1,0 +1,27 @@
+[package]
+name = "flacoff"
+version = "0.2.0"
+description = "Offline-first music player for your FLAC library"
+edition = "2021"
+
+[lib]
+name = "flacoff_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+lofty = "0.26"
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac"] }
+walkdir = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -2,85 +2,81 @@
 
 **An offline-first music player for your FLAC library.**
 
-Flacoff is a modern, desktop music player designed for audiophiles who want a beautiful, responsive app to browse and play their own music collection. No accounts, no streaming, no internet required — just your music, the way it was meant to be heard.
+No accounts, no streaming, no internet. Point Flacoff at your music folder and it builds a fast, browsable library with cover art, albums, playlists and a proper play queue.
+
+Built with **Rust + Tauri 2**: a native Rust core (SQLite library, metadata scanner, audio engine) with an HTML/CSS interface.
 
 ## Features
 
-- **100% Offline Playback**: All local files, no internet required. Your music stays on your machine.
-- **FLAC Audio Support**: High-fidelity playback using GStreamer, with full metadata support.
-- **Beautiful GTK4 Interface**: A clean, modern three-pane layout:
-  - Left sidebar for easy navigation
-  - Center content area for browsing your library
-  - Right panel showing what's currently playing and what's coming next
-- **Automatic Library Scanning**: Point Flacoff at your music folder and it automatically extracts metadata and cover art.
-- **Cover Art Display**: Automatically extracts and displays embedded album artwork.
-- **Powerful Search**: Find anything in seconds — search by song title, artist, or album name.
-- **Smart Queue & Now Playing**: View your current track, see what's coming next, and manage your playback queue on the fly.
-- **Flexible Playback Controls**: Play, pause, skip, volume control, and seekbar with full keyboard support.
-- **Multiple Library Views**:
-  - **Home**: Overview with recently added albums
-  - **Songs**: Full browsable and searchable track listing
-  - **Albums**: Grid view of all your albums with quick access to tracklists
-  - **Playlists**: Create, manage, and play custom playlists
-- **Queue Manager**: Intelligent queue system that handles home randomized mode, album mode, and playlist mode automatically.
-- **Playlist Management**: Create custom playlists, add/remove tracks, and organize your music.
-- **SQLite-Powered**: Fast and lightweight library backed by SQLite for instant queries.
+- **Local playback** of FLAC files via a native Rust audio engine (rodio + Symphonia). Songs advance automatically.
+- **Library scanning** in the background with live progress. Rescans only re-read changed files, remove deleted ones, and keep your playlists intact.
+- **Robust metadata**: title, artist, album artist, album, track/disc number, year, genre. Odd tags never cause a file to be skipped.
+- **Cover art** from embedded pictures or `cover.jpg` / `folder.jpg` next to the files, deduplicated in a cache.
+- **Home** with recently added albums and quick picks, **Songs** (virtualized — smooth with tens of thousands of tracks), **Albums**, **Playlists**, and **search** across songs and albums.
+- **Queue like the big streaming apps**: Play next, Add to queue, "Next from: <album>", click any queued item to jump to it, shuffle, repeat all / repeat one, and Previous that follows what you actually heard.
+- **Album autoplay**: when an album ends, Flacoff continues with another album you haven't heard this session.
+- **Playlists**: create, rename, delete, add from any song's menu, remove songs.
+- Volume, shuffle and repeat are remembered between sessions.
 
-## Why Flacoff?
+### Keyboard shortcuts
 
-In a world of always-online streaming services, **Flacoff dares to ask: what if your music player worked without the internet?**
-
-No subscription fees. No buffering. No DRM. No privacy concerns. Just your music, beautifully organized and instantly accessible.
+| Key | Action |
+|---|---|
+| `Space` | Play / pause |
+| `Ctrl` + `→` / `←` | Next / previous track |
+| `Ctrl` + `↑` / `↓` | Volume up / down |
+| `Ctrl` + `F` or `/` | Search |
+| `Alt` + `←` | Back |
 
 ## Requirements
 
-- Python 3.x
-- GTK 4.0+
-- Libadwaita 1.0+
-- GStreamer 1.0+
-- Python packages:
-  - `PyGObject`
-  - `mutagen`
+- Rust (stable) — https://rustup.rs
+- System libraries for Tauri and audio:
+  - **Fedora**: `sudo dnf install webkit2gtk4.1-devel libsoup3-devel javascriptcoregtk4.1-devel librsvg2-devel alsa-lib-devel`
+  - **Debian/Ubuntu**: `sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libasound2-dev`
+  - **Arch**: `sudo pacman -S webkit2gtk-4.1 libsoup3 librsvg alsa-lib`
 
-## Installation
+## Install
 
 ```bash
-cd Flaccoff
-bash install.sh
+git clone https://github.com/PrathameshBende/flacoff.git
+cd flacoff
+./install.sh
 ```
 
-This will install the application, its desktop entry, and required dependencies.
+This builds a release binary and installs it to `~/.local/bin/flacoff` with a menu entry and icon.
 
-## Uninstallation
+## Uninstall
 
 ```bash
-cd Flaccoff
-bash uninstall.sh
+./uninstall.sh           # removes the app, keeps your library and playlists
+./uninstall.sh --purge   # also deletes the library database and cover cache
 ```
 
-This removes the application and its associated files.
+## Development
 
-## Manual Installation
+```bash
+cd src-tauri
+cargo run                # debug build with the UI from ../ui
+cargo test               # unit tests for the database, scanner and queue
+```
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/PrathameshBende/flacoff.git
-   cd flacoff
-   ```
+Optionally install the Tauri CLI (`cargo install tauri-cli`) for `cargo tauri dev` and `cargo tauri build` (produces .deb / .rpm / AppImage bundles).
 
-2. Install dependencies:
-   ```bash
-   pip install PyGObject mutagen
-   ```
+## Project layout
 
-3. Run the application:
-   ```bash
-   python Flacoff.py
-   ```
+```
+src-tauri/
+  src/db.rs        SQLite schema and queries (tracks, albums, playlists, folders, settings)
+  src/scanner.rs   folder walk, tag + cover extraction (lofty)
+  src/queue.rs     play queue: context, up next, history, shuffle, repeat
+  src/player.rs    audio thread (rodio) and playback controller
+  src/lib.rs       Tauri commands and events
+ui/
+  index.html, style.css, app.js   the interface (no build step)
+```
 
-## Usage
+## Where data lives
 
-1. Click "Add Folder" in the sidebar to import your music collection
-2. Browse your library using the sidebar navigation
-3. Use the playback controls at the bottom to control playback
-4. Create playlists and manage your music collection
+- Library database: `~/.local/share/dev.flacoff.app/library.db`
+- Cover cache: `~/.cache/dev.flacoff.app/covers/`
