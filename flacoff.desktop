@@ -1,8 +1,11 @@
 [Desktop Entry]
 Name=Flacoff
+GenericName=Music Player
+Comment=Offline music player for your FLAC library
 Exec=flacoff
 Icon=flacoff
 Type=Application
 Categories=AudioVideo;Audio;Player;
-Comment=Offline music player for FLAC files
+Keywords=music;flac;player;audio;
+StartupWMClass=flacoff
 Terminal=false

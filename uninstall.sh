@@ -1,38 +1,26 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Flacoff uninstaller. Your library (database + cover cache) is kept unless you
+# pass --purge.
+set -euo pipefail
 
-# Flacoff Uninstaller
-# This script removes the Flacoff music player and its files.
-
-set -e
-
-echo "Uninstalling Flacoff..."
-
-# Define directories
-APP_NAME="flacoff"
-INSTALL_DIR="$HOME/.local/share/$APP_NAME"
-DESKTOP_DIR="$HOME/.local/share/applications"
 BIN_DIR="$HOME/.local/bin"
-DESKTOP_FILE="$DESKTOP_DIR/${APP_NAME}.desktop"
+DESKTOP_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/dev.flacoff.app"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/dev.flacoff.app"
 
-# Remove installation directory
-if [ -d "$INSTALL_DIR" ]; then
-    echo "Removing $INSTALL_DIR..."
-    rm -rf "$INSTALL_DIR"
-fi
-
-# Remove launcher script
-if [ -f "$BIN_DIR/flacoff" ]; then
-    echo "Removing launcher script..."
-    rm -f "$BIN_DIR/flacoff"
-fi
-
-# Remove .desktop file
-if [ -f "$DESKTOP_FILE" ]; then
-    echo "Removing desktop entry..."
-    rm -f "$DESKTOP_FILE"
-fi
-
-# Update desktop database
+echo "Uninstalling Flacoff…"
+rm -f "$BIN_DIR/flacoff" "$DESKTOP_DIR/flacoff.desktop"
+for size in 32x32 128x128 256x256 512x512; do
+    rm -f "$ICON_DIR/$size/apps/flacoff.png"
+done
 update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+gtk-update-icon-cache -q -t "$ICON_DIR" 2>/dev/null || true
 
-echo "Flacoff uninstalled successfully."
+if [[ "${1:-}" == "--purge" ]]; then
+    echo "Removing library data ($DATA_DIR) and cover cache ($CACHE_DIR)…"
+    rm -rf "$DATA_DIR" "$CACHE_DIR"
+else
+    echo "Kept your library and playlists in $DATA_DIR (run with --purge to delete them)."
+fi
+echo "Flacoff uninstalled."
