@@ -16,6 +16,7 @@ Built with **Rust + Tauri 2**: a native Rust core (SQLite library, metadata scan
 - **Queue like the big streaming apps**: Play next, Add to queue, "Next from: <album>", click any queued item to jump to it, shuffle, repeat all / repeat one, and Previous that follows what you actually heard.
 - **Album autoplay**: when an album ends, Flacoff continues with another album you haven't heard this session.
 - **Playlists**: create, rename, delete, add from any song's menu, remove songs.
+- **Media keys and desktop controls**: Flacoff registers as an MPRIS player, so keyboard and headset play/pause/next/previous keys work, and the song, cover and controls show in your desktop's media widget (GNOME top bar, KDE, lock screen). `playerctl -p flacoff …` works too.
 - Volume, shuffle and repeat are remembered between sessions.
 
 ### Keyboard shortcuts
@@ -25,7 +26,7 @@ Built with **Rust + Tauri 2**: a native Rust core (SQLite library, metadata scan
 | `Space` | Play / pause |
 | `Ctrl` + `→` / `←` | Next / previous track |
 | `Ctrl` + `↑` / `↓` | Volume up / down |
-| `Ctrl` + `F` or `/` | Search |
+| `Ctrl` + `K` or `/` | Search |
 | `Alt` + `←` | Back |
 
 ## Requirements
@@ -71,6 +72,7 @@ src-tauri/
   src/scanner.rs   folder walk, tag + cover extraction (lofty)
   src/queue.rs     play queue: context, up next, history, shuffle, repeat
   src/player.rs    audio thread (rodio) and playback controller
+  src/media.rs     media keys / desktop now-playing controls (MPRIS via souvlaki)
   src/lib.rs       Tauri commands and events
 ui/
   index.html, style.css, app.js   the interface (no build step)

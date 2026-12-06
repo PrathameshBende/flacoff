@@ -1,4 +1,5 @@
 mod db;
+mod media;
 mod player;
 mod queue;
 mod scanner;
@@ -21,18 +22,28 @@ struct AppState {
     scanning: Arc<AtomicBool>,
 }
 
-struct TauriEvents(AppHandle);
+/// Sends player updates to the window and to the desktop's media controls.
+struct TauriEvents {
+    app: AppHandle,
+    media: Arc<media::Media>,
+}
 
 impl Events for TauriEvents {
     fn state(&self, state: &PlayerState) {
-        let _ = self.0.emit("player:state", state);
+        let _ = self.app.emit("player:state", state);
+        self.media.state(state);
     }
     fn progress(&self, progress: &Progress) {
-        let _ = self.0.emit("player:progress", progress);
+        let _ = self.app.emit("player:progress", progress);
+        self.media.progress(progress);
+    }
+    fn volume(&self, volume: f32) {
+        let _ = self.app.emit("player:volume", volume);
+        self.media.volume(volume);
     }
     fn error(&self, message: &str) {
         eprintln!("flacoff: {message}");
-        let _ = self.0.emit("player:error", message);
+        let _ = self.app.emit("player:error", message);
     }
 }
 
@@ -279,7 +290,10 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             std::fs::create_dir_all(&cover_dir)?;
             let db = Arc::new(Db::open(&data_dir.join("library.db"))?);
-            let player = Player::new(db.clone(), Box::new(TauriEvents(app.handle().clone())));
+            let media = Arc::new(media::Media::new(app.handle()));
+            let events = TauriEvents { app: app.handle().clone(), media: media.clone() };
+            let player = Player::new(db.clone(), Box::new(events));
+            media.state(&player.state());
             app.manage(AppState { db, player, cover_dir, scanning: Arc::new(AtomicBool::new(false)) });
             Ok(())
         })

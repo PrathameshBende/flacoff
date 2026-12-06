@@ -20,6 +20,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 lofty = "0.26"
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac"] }
 walkdir = "2"
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 
 [profile.release]
 lto = true

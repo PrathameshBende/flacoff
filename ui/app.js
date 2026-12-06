@@ -1539,6 +1539,11 @@ document.addEventListener('mouseup', (e) => { if (e.button === 3) goBack(); if (
    Backend events + boot
    ========================================================================== */
 listen('player:state', (st) => { S.player = st; renderPlayer(); });
+// Volume can also change from outside (media keys, the desktop's sound menu).
+listen('player:volume', (v) => {
+  if (S.player) S.player.volume = v;
+  if (document.activeElement !== volEl) { setSlider(volEl, v, 1); updateMuteIcon(v); }
+});
 listen('player:progress', (pr) => {
   if (!S.player) return;
   Object.assign(S.player, pr);

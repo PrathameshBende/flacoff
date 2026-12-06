@@ -42,6 +42,8 @@ pub struct Progress {
 pub trait Events: Send + Sync + 'static {
     fn state(&self, state: &PlayerState);
     fn progress(&self, progress: &Progress);
+    /// The volume changed (0.0–1.0, as shown on the slider).
+    fn volume(&self, _volume: f32) {}
     fn error(&self, message: &str);
 }
 
@@ -209,6 +211,7 @@ impl Player {
         let v = volume.clamp(0.0, 1.0);
         self.lock().volume = v;
         self.send(Cmd::Volume(v));
+        self.events.volume(v);
         let _ = self.db.set_setting("volume", &v.to_string());
     }
 
